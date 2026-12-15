@@ -14,8 +14,10 @@
 package root
 
 import (
+	"cmp"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -114,8 +116,64 @@ harbor-cli logs --output-format json`,
 	return cmd
 }
 
+type followCursor struct {
+	newestTime time.Time
+	seenIDs    map[int64]struct{}
+}
+
+func (c *followCursor) selectNew(entries []*models.AuditLogExt) []*models.AuditLogExt {
+	var newLogs []*models.AuditLogExt
+	batchIDs := make(map[int64]struct{})
+	for _, entry := range entries {
+		if entry == nil {
+			continue
+		}
+		logTime := time.Time(entry.OpTime)
+		if logTime.IsZero() || logTime.Before(c.newestTime) {
+			continue
+		}
+		if _, seen := c.seenIDs[entry.ID]; seen && logTime.Equal(c.newestTime) {
+			continue
+		}
+		if _, seen := batchIDs[entry.ID]; seen {
+			continue
+		}
+		batchIDs[entry.ID] = struct{}{}
+		newLogs = append(newLogs, entry)
+	}
+	if len(newLogs) == 0 {
+		return nil
+	}
+
+	slices.SortFunc(newLogs, func(a, b *models.AuditLogExt) int {
+		if order := time.Time(a.OpTime).Compare(time.Time(b.OpTime)); order != 0 {
+			return order
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+
+	// Keep all emitted IDs at the latest timestamp so other events at that
+	// timestamp can still be picked up on a later poll.
+	newestTime := time.Time(newLogs[len(newLogs)-1].OpTime)
+	if newestTime.After(c.newestTime) {
+		c.newestTime = newestTime
+		clear(c.seenIDs)
+	}
+	if c.seenIDs == nil {
+		c.seenIDs = make(map[int64]struct{})
+	}
+	for i := len(newLogs) - 1; i >= 0; i-- {
+		entry := newLogs[i]
+		if !time.Time(entry.OpTime).Equal(c.newestTime) {
+			break
+		}
+		c.seenIDs[entry.ID] = struct{}{}
+	}
+	return newLogs
+}
+
 func followLogs(opts api.ListFlags, interval time.Duration) {
-	var lastLogTime *time.Time
+	var cursor followCursor
 
 	logsLogger.SetFormatter(&log.TextFormatter{
 		FullTimestamp:   true,
@@ -135,26 +193,7 @@ func followLogs(opts api.ListFlags, interval time.Duration) {
 			continue
 		}
 
-		var newLogs []*models.AuditLogExt
-		if lastLogTime != nil {
-			for _, logEntry := range logs.Payload {
-				logTime := time.Time(logEntry.OpTime)
-				if !logTime.IsZero() && logTime.After(*lastLogTime) {
-					newLogs = append(newLogs, logEntry)
-				}
-			}
-		} else {
-			newLogs = logs.Payload
-		}
-
-		if len(logs.Payload) > 0 {
-			logTime := time.Time(logs.Payload[0].OpTime)
-			if !logTime.IsZero() {
-				lastLogTime = &logTime
-			}
-		}
-
-		printLogsAsStream(newLogs)
+		printLogsAsStream(cursor.selectNew(logs.Payload))
 		time.Sleep(interval)
 	}
 }
