@@ -24,6 +24,11 @@ import (
 	log "github.com/sirupsen/logrus"
 )
 
+type TagRule struct {
+	Pattern    string
+	Decoration string
+}
+
 type CreateView struct {
 	Name            string `json:"name,omitempty"`
 	Description     string `json:"description,omitempty"`
@@ -46,6 +51,9 @@ type CreateView struct {
 	TagPattern     string `json:"tag_pattern,omitempty"`
 	LabelFilter    string `json:"label_filter,omitempty"`  // matching or excluding
 	LabelPattern   string `json:"label_pattern,omitempty"` // label key=value pairs
+
+	// TagRules carries ordered filters from a policy file. The form edits the single tag fields above.
+	TagRules []TagRule `json:"-"`
 }
 
 func CreateRPolicyView(createView *CreateView, update bool) {

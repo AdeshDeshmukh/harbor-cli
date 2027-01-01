@@ -243,12 +243,17 @@ func processFilters(config *PolicyConfig, opts *create.CreateView) error {
 		case "name":
 			opts.NameFilter = filter.Value
 		case "tag":
-			if filter.Decoration != "" {
-				opts.TagFilter = filter.Decoration
-			} else {
-				opts.TagFilter = "matches"
+			if filter.Value == "" {
+				continue
 			}
-			opts.TagPattern = filter.Value
+			decoration := filter.Decoration
+			if decoration == "" {
+				decoration = "matches"
+			}
+			opts.TagRules = append(opts.TagRules, create.TagRule{
+				Pattern:    filter.Value,
+				Decoration: decoration,
+			})
 		case "label":
 			if filter.Decoration != "" {
 				opts.LabelFilter = filter.Decoration

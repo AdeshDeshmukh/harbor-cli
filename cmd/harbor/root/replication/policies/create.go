@@ -129,7 +129,6 @@ func ConvertToPolicy(view *create.CreateView, registry *models.Registry) *models
 
 	var resourceFilter *models.ReplicationFilter
 	var nameFilter *models.ReplicationFilter
-	var tagFilter *models.ReplicationFilter
 	// var labelFilter *models.ReplicationFilter
 	var filters []*models.ReplicationFilter
 
@@ -151,13 +150,16 @@ func ConvertToPolicy(view *create.CreateView, registry *models.Registry) *models
 		filters = append(filters, nameFilter)
 	}
 
-	if view.TagPattern != "" {
-		tagFilter = &models.ReplicationFilter{
+	tagRules := view.TagRules
+	if len(tagRules) == 0 && view.TagPattern != "" {
+		tagRules = []create.TagRule{{Pattern: view.TagPattern, Decoration: view.TagFilter}}
+	}
+	for _, rule := range tagRules {
+		filters = append(filters, &models.ReplicationFilter{
 			Type:       "tag",
-			Value:      view.TagPattern,
-			Decoration: view.TagFilter,
-		}
-		filters = append(filters, tagFilter)
+			Value:      rule.Pattern,
+			Decoration: rule.Decoration,
+		})
 	}
 
 	if view.LabelPattern != "" {
